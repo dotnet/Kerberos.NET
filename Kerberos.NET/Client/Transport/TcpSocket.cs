@@ -79,9 +79,11 @@ namespace Kerberos.NET.Client
 
         public void Dispose()
         {
-            this.pool.Release(this);
+            // must be set first because the socket can be handed out again as soon as it's released
 
             this.LastRelease = DateTimeOffset.UtcNow;
+
+            this.pool.Release(this);
         }
 
         public NetworkStream GetStream()

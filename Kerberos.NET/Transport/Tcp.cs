@@ -5,6 +5,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -54,12 +55,25 @@ namespace Kerberos.NET.Transport
 
                 while (read < readResponse.Length)
                 {
-                    read += await stream.ReadAsync(
+                    var received = await stream.ReadAsync(
                         segment.Array,
                         read,
                         readResponse.Length - read,
                         cancel.Token
                     ).ConfigureAwait(false);
+
+                    if (received == 0)
+                    {
+                        // the peer closed its side so nothing else will ever arrive
+                        // which is no different to the caller than the connection being reset
+
+                        throw new IOException(
+                            "The connection was closed by the remote host",
+                            new SocketException((int)SocketError.ConnectionReset)
+                        );
+                    }
+
+                    read += received;
                 }
             }
         }

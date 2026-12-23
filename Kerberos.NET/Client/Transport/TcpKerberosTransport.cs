@@ -5,6 +5,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.IO;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Threading;
@@ -72,14 +73,47 @@ namespace Kerberos.NET.Transport
         {
             try
             {
-                using (var client = await this.GetClient(locatePreferredServer).ConfigureAwait(false))
+                while (true)
                 {
-                    var stream = client.GetStream();
+                    using (var client = await this.GetClient(locatePreferredServer).ConfigureAwait(false))
+                    {
+                        // only sockets that came out of the pool have been released before
 
-                    await WriteMessage(encoded, stream, cancellation).ConfigureAwait(false);
+                        bool reused = client.LastRelease != default;
 
-                    return await ReadResponse(stream, cancellation, this.ReceiveTimeout).ConfigureAwait(false);
+                        try
+                        {
+                            var stream = client.GetStream();
+
+                            await WriteMessage(encoded, stream, cancellation).ConfigureAwait(false);
+
+                            return await ReadResponse(stream, cancellation, this.ReceiveTimeout).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            // the exchange didn't complete so a late response could be mistaken for
+                            // the response to the next request if the socket went back into the pool
+
+                            client.Free();
+
+                            // the KDC is allowed to close the connection any time after it has responded (RFC 4120 7.2.2)
+                            // and that may not be visible until the socket is used again, so try another connection
+
+                            if (!reused || !(ex is IOException))
+                            {
+                                throw;
+                            }
+
+                            this.logger.LogDebug(ex, "TCP pooled connection to {Target} was closed so trying another", client.TargetName);
+                        }
+                    }
                 }
+            }
+            catch (IOException ex)
+            {
+                this.logger.LogDebug(ex, "TCP connection failed before a response was received");
+
+                throw new KerberosTransportException("TCP connection failed before a response was received", ex);
             }
             catch (SocketException sx)
             {
