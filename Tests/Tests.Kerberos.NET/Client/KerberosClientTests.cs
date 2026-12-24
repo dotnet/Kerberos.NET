@@ -5,6 +5,7 @@
 
 using System;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Kerberos.NET;
 using Kerberos.NET.Client;
@@ -108,6 +109,47 @@ namespace Tests.Kerberos.NET
             client.Cache = new DisposableCache();
 
             Assert.IsTrue(disposableCache.Disposed);
+        }
+
+        [TestMethod]
+        public void CopyKeepsCacheAndReferralSettings()
+        {
+            using (var client = new KerberosClient
+            {
+                RenewTickets = true,
+                RenewTicketsThreshold = TimeSpan.FromHours(1),
+                RefreshPollInterval = TimeSpan.FromMinutes(2),
+                CacheServiceTickets = false,
+                MaximumReferralLoops = 3
+            })
+            using (var copy = Copy(client))
+            {
+                Assert.IsTrue(copy.RenewTickets);
+                Assert.AreEqual(client.RenewTicketsThreshold, copy.RenewTicketsThreshold);
+                Assert.AreEqual(client.RefreshPollInterval, copy.RefreshPollInterval);
+                Assert.AreEqual(client.CacheServiceTickets, copy.CacheServiceTickets);
+                Assert.AreEqual(client.MaximumReferralLoops, copy.MaximumReferralLoops);
+            }
+        }
+
+        [TestMethod]
+        public void CopyIgnoresMissingRefreshInterval()
+        {
+            using (var client = new KerberosClient { Cache = new DisposableCache() })
+            using (var copy = Copy(client))
+            {
+                Assert.AreEqual(TimeSpan.Zero, client.RefreshPollInterval);
+                Assert.AreNotEqual(TimeSpan.Zero, copy.RefreshPollInterval);
+            }
+        }
+
+        private static KerberosClient Copy(KerberosClient client)
+        {
+            // the copy is only used internally for S4U
+
+            var copy = typeof(KerberosClient).GetMethod("CopyOrCreate", BindingFlags.NonPublic | BindingFlags.Static);
+
+            return (KerberosClient)copy.Invoke(null, new object[] { client, null, null });
         }
 
         [TestMethod]
