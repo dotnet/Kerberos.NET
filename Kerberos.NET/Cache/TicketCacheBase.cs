@@ -150,6 +150,7 @@ namespace Kerberos.NET
                 if (cacheObject is KerberosClientCacheEntry kerbEntry)
                 {
                     cacheEntry = new CacheEntry("", kerbEntry, this.Logger);
+                    cacheEntry.MarkLifetime(kerbEntry.EndTime, kerbEntry.RenewTill);
                 }
                 else if (cacheObject is CacheEntry entry)
                 {
@@ -158,7 +159,16 @@ namespace Kerberos.NET
 
                 if (cacheEntry != null && !cacheEntry.IsExpired(this.Configuration.Defaults.ClockSkew))
                 {
-                    await (this.Refresh?.Invoke(cacheEntry) ?? Task.CompletedTask).ConfigureAwait(false);
+                    try
+                    {
+                        await (this.Refresh?.Invoke(cacheEntry) ?? Task.CompletedTask).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        // one ticket failing to renew shouldn't stop the others from being renewed
+
+                        this.Logger.LogWarning(ex, "Background ticket refresh failed");
+                    }
                 }
             }
 
