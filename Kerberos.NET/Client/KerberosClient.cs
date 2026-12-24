@@ -273,14 +273,43 @@ namespace Kerberos.NET.Client
                 return new KerberosClient(config, logger) { CacheInMemory = true };
             }
 
-            return new KerberosClient(
+            var client = new KerberosClient(
                 delegationClient.Configuration ?? config,
                 delegationClient.loggerFactory ?? logger,
                 delegationClient.Transports.ToArray()
             )
             {
-                CacheInMemory = true
+                CacheInMemory = true,
+                CacheServiceTickets = delegationClient.CacheServiceTickets,
+                RenewTicketsThreshold = delegationClient.RenewTicketsThreshold,
+                MaximumReferralLoops = delegationClient.MaximumReferralLoops,
+                MaximumRetries = delegationClient.MaximumRetries,
+                ConnectTimeout = delegationClient.ConnectTimeout,
+                SendTimeout = delegationClient.SendTimeout,
+                ReceiveTimeout = delegationClient.ReceiveTimeout
             };
+
+            // pre-auth is left off because it relies on the KDC having told the credential which key to use
+            // and this client is going to authenticate with a credential that hasn't been told anything yet
+
+            client.AuthenticationOptions = delegationClient.AuthenticationOptions & ~AuthenticationOptions.PreAuthenticate;
+
+            // the renewal settings are still the defaults if there's no ticket cache yet
+            // and reading them would create it (along with its file)
+
+            if (delegationClient.cacheSet)
+            {
+                client.RenewTickets = delegationClient.RenewTickets;
+
+                // custom caches don't have to set an interval, but the new cache would poll non-stop without one
+
+                if (delegationClient.RefreshPollInterval != TimeSpan.Zero)
+                {
+                    client.RefreshPollInterval = delegationClient.RefreshPollInterval;
+                }
+            }
+
+            return client;
         }
 
         /// <summary>
